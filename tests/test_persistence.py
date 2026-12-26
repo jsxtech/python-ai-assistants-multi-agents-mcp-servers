@@ -1,6 +1,7 @@
 """Tests for persistence: StateManager and MetricsCollector."""
 import json
 
+import pytest
 from conftest import EchoAgent
 
 from multi_agent_system import MultiAgentSystem
@@ -105,3 +106,22 @@ def test_save_state_stable_while_agent_memory_mutates(tmp_path):
         worker.join(timeout=2)
 
     assert errors == []
+
+
+@pytest.mark.parametrize("suffix", ["", ".backup1"])
+def test_failed_save_preserves_previous_snapshot(tmp_path, suffix):
+    system = build_system()
+    mgr = StateManager(str(tmp_path / "state.json"))
+    path = tmp_path / ("state.json" + suffix)
+    mgr.save_state(system, filepath=str(path))
+    previous = path.read_bytes()
+
+    # JSON encoding fails after the writer has already emitted part of the file.
+    circular = []
+    circular.append(circular)
+    system.agents["a1"].remember("cycle", circular)
+    with pytest.raises(ValueError, match="Circular reference"):
+        mgr.save_state(system, filepath=str(path))
+
+    assert path.read_bytes() == previous
+    assert list(tmp_path.iterdir()) == [path]
