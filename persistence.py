@@ -1,5 +1,7 @@
 import json
+import tempfile
 import time
+from pathlib import Path
 from typing import Dict, Optional
 
 
@@ -45,8 +47,16 @@ class StateManager:
             "timestamp": time.time()
         }
 
-        with open(filepath, 'w') as f:
-            json.dump(state, f, indent=2, default=str)
+        # Keep the temporary file on the same filesystem for atomic replacement.
+        target = Path(filepath).resolve()
+        pending = tempfile.NamedTemporaryFile(mode="w", dir=target.parent, delete=False)
+        try:
+            with pending:
+                json.dump(state, pending, indent=2, default=str)
+            Path(pending.name).replace(target)
+        except BaseException:
+            Path(pending.name).unlink(missing_ok=True)
+            raise
 
     def load_state(self, filepath: Optional[str] = None) -> Dict:
         """Load system state from file"""
